@@ -1,5 +1,5 @@
 // Unified Service Worker: offline app shell cache + optional COOP/COEP isolation for GitHub Pages
-const CACHE_NAME = 'shorts-factory-v1';
+const CACHE_NAME = 'shorts-factory-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   './manifest.webmanifest',
   './js/app.js',
   './js/styles.js',
+  './js/hook.js',
   './js/analyzer.js',
   './js/transcriber.js',
   './js/music.js',

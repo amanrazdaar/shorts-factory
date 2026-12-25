@@ -1,5 +1,8 @@
 // ASS (Advanced SubStation Alpha) & SRT generator for libass inside FFmpeg.wasm
-// Uses bundled DejaVu Sans (Bold) for deterministic offline rendering inside Android Chrome.
+// Supports word-by-word active highlighting, YouTube Shorts safe margins,
+// and configurable caption vertical placement to avoid covering faces/subjects.
+// Note: Animated opening hooks are rendered separately via Canvas 2D PNG overlay
+// (js/hook.js) for full-color emoji support, glow, gradients, and motion graphics.
 
 import { getStyle } from './styles.js';
 
@@ -43,10 +46,10 @@ export function chunkCuesForStyle(cues, wordsPerCue = 3) {
     const text = String(cue.text || '').replace(/\s+/g, ' ').trim();
     if (!text) continue;
     const words = text.split(' ');
-    const duration = Math.max(0.4, (cue.end || cue.start + 1.5) - cue.start);
+    const duration = Math.max(0.45, (cue.end || cue.start + 1.5) - cue.start);
 
     if (words.length <= wordsPerCue + 1) {
-      out.push({ start: cue.start, end: cue.start + duration, text });
+      out.push({ start: cue.start, end: cue.start + duration, text, kind: cue.kind || 'speech' });
       continue;
     }
 
@@ -57,7 +60,8 @@ export function chunkCuesForStyle(cues, wordsPerCue = 3) {
       out.push({
         start: cue.start + i * chunkDur,
         end: cue.start + (i + 1) * chunkDur,
-        text: slice
+        text: slice,
+        kind: cue.kind || 'speech'
       });
     }
   }
@@ -65,50 +69,70 @@ export function chunkCuesForStyle(cues, wordsPerCue = 3) {
 }
 
 /**
- * Builds karaoke-like highlight text for the first key word/last word when style prefers punch.
+ * Generates word-by-word active highlight events inside a single chunk so each
+ * spoken word pops in the style's highlight color cleanly in libass.
  */
-function styleLineWithAccent(rawText, style) {
-  const display = style.captionUpper ? rawText.toUpperCase() : rawText;
+function buildWordHighlightDialogues(cue, style, clipDuration) {
+  const display = style.captionUpper ? cue.text.toUpperCase() : cue.text;
   const escaped = escapeAssText(display);
-  const parts = escaped.split(' ');
-  if (style.id === 'documentary' || parts.length < 2) {
-    return escaped;
+  const words = escaped.split(/\s+/).filter(Boolean);
+  const start = Math.max(0, cue.start);
+  const end = Math.min(clipDuration, Math.max(start + 0.35, cue.end));
+
+  if (words.length === 0) return [];
+  if (style.id === 'documentary' || words.length === 1) {
+    return [
+      `Dialogue: 1,${formatAssTime(start)},${formatAssTime(end)},Caption,,0,0,0,,{\\fad(60,80)}${escaped}`
+    ];
   }
-  // Highlight the strongest word (longest word or last word) in the accent color
-  let idx = parts.length - 1;
-  let maxLen = 0;
-  for (let i = 0; i < parts.length; i++) {
-    const clean = parts[i].replace(/[^A-Za-z0-9]/g, '');
-    if (clean.length > maxLen) {
-      maxLen = clean.length;
-      idx = i;
-    }
+
+  const events = [];
+  const wordDur = (end - start) / words.length;
+  for (let i = 0; i < words.length; i++) {
+    const ws = start + i * wordDur;
+    const we = i === words.length - 1 ? end : start + (i + 1) * wordDur;
+    const line = words
+      .map((w, idx) =>
+        idx === i
+          ? `{\\c${style.captionHighlight}&\\fscx108\\fscy108}${w}{\\c${style.captionPrimary}&\\fscx100\\fscy100}`
+          : w
+      )
+      .join(' ');
+    const fad = i === 0 ? '\\fad(50,0)' : i === words.length - 1 ? '\\fad(0,70)' : '';
+    events.push(
+      `Dialogue: 1,${formatAssTime(ws)},${formatAssTime(we)},Caption,,0,0,0,,{${fad}}${line}`
+    );
   }
-  parts[idx] = `{\\c${style.captionHighlight}&}${parts[idx]}{\\c${style.captionPrimary}&}`;
-  return parts.join(' ');
+  return events;
+}
+
+/**
+ * Computes safe ASS MarginV based on caption position choice.
+ * Always keeps captions clear of the YouTube Shorts bottom interaction zone.
+ */
+export function captionMarginVRatio(position = 'safe-low') {
+  if (position === 'mid-low') return 0.34;
+  if (position === 'upper-mid') return 0.56;
+  return 0.22; // safe-low (default, above YouTube Shorts title/subscribe bar)
 }
 
 export function buildAssSubtitles({
   cues = [],
   styleId = 'viral',
-  hookText = '',
-  hookDuration = 3.2,
   clipDuration = 28,
   width = 1080,
   height = 1920,
   showCaptions = true,
-  showHook = true
+  captionPosition = 'safe-low',
+  wordHighlight = true
 }) {
   const style = getStyle(styleId);
   const scale = width / 1080;
   const capSize = Math.round(style.captionFontSize * scale);
-  const hookSize = Math.round(50 * scale);
   const outline = Math.max(2, Math.round(style.captionOutlinePx * scale));
-  const hookPad = Math.max(8, Math.round(16 * scale));
-  const capMarginV = Math.round(height * 0.22); // Keep clear of YouTube Shorts bottom chrome
-  const hookMarginV = Math.round(height * 0.115);
+  const capMarginV = Math.round(height * captionMarginVRatio(captionPosition));
   const marginLR = Math.round(width * 0.08);
-  const marginR = Math.round(width * 0.13); // Keep clear of YouTube Shorts right action rail
+  const marginR = Math.round(width * 0.13); // Keep clear of YouTube Shorts right button rail
 
   const lines = [
     '[Script Info]',
@@ -121,31 +145,26 @@ export function buildAssSubtitles({
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Caption,DejaVu Sans,${capSize},${style.captionPrimary},${style.captionHighlight},${style.captionOutline},${style.captionBack},-1,0,0,0,100,100,0.5,0,${style.captionBorderStyle},${outline},${style.captionBorderStyle === 3 ? 0 : 2},2,${marginLR},${marginR},${capMarginV},1`,
-    `Style: Hook,DejaVu Sans,${hookSize},${style.hookTextColor},${style.hookTextColor},${style.hookColor},${style.hookColor},-1,0,0,0,100,100,1.2,0,3,${hookPad},0,8,${marginLR},${marginLR},${hookMarginV},1`,
+    `Style: Caption,DejaVu Sans,${capSize},${style.captionPrimary},${style.captionHighlight},${style.captionOutline},${style.captionBack},-1,0,0,0,100,100,0.6,0,${style.captionBorderStyle},${outline},${style.captionBorderStyle === 3 ? 0 : 2},2,${marginLR},${marginR},${capMarginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'
   ];
 
-  if (showHook && hookText && hookText.trim()) {
-    const cleanHook = escapeAssText(style.captionUpper ? hookText.toUpperCase() : hookText.trim());
-    const endT = Math.min(clipDuration, Math.max(1.5, hookDuration));
-    lines.push(
-      `Dialogue: 2,${formatAssTime(0)},${formatAssTime(endT)},Hook,,0,0,0,,{\\fad(140,260)}${cleanHook}`
-    );
-  }
-
   if (showCaptions && cues.length > 0) {
     const chunked = chunkCuesForStyle(cues, style.wordsPerCue);
     for (const cue of chunked) {
       if (cue.end <= 0 || cue.start >= clipDuration) continue;
-      const start = Math.max(0, cue.start);
-      const end = Math.min(clipDuration, Math.max(start + 0.35, cue.end));
-      const styled = styleLineWithAccent(cue.text, style);
-      lines.push(
-        `Dialogue: 1,${formatAssTime(start)},${formatAssTime(end)},Caption,,0,0,0,,{\\fad(60,90)}${styled}`
-      );
+      if (wordHighlight) {
+        lines.push(...buildWordHighlightDialogues(cue, style, clipDuration));
+      } else {
+        const display = style.captionUpper ? cue.text.toUpperCase() : cue.text;
+        const start = Math.max(0, cue.start);
+        const end = Math.min(clipDuration, Math.max(start + 0.35, cue.end));
+        lines.push(
+          `Dialogue: 1,${formatAssTime(start)},${formatAssTime(end)},Caption,,0,0,0,,{\\fad(60,80)}${escapeAssText(display)}`
+        );
+      }
     }
   }
 

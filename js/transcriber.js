@@ -1,12 +1,47 @@
 // Local open-source English speech recognition using Transformers.js + Xenova/whisper-tiny.en
-// Downloads ~40 MB quantized ONNX model ONCE and caches it in the browser Cache API.
-// Processes ONLY the selected 25–30s clip at 16 kHz mono to stay safe on Android Chrome RAM.
+// Speech-safe design: verifies energy before inventing captions and filters common Whisper
+// silence hallucinations (e.g., [BLANK_AUDIO], (music), "Thank you for watching.").
 
 const TRANSFORMERS_CDN = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js';
 const DEFAULT_MODEL = 'Xenova/whisper-tiny.en';
 
 let cachedPipeline = null;
 let loadedModelId = null;
+
+const HALLUCINATION_PATTERNS = [
+  /^\[.*\]$/,
+  /^\(.*\)$/,
+  /^♪+$/,
+  /^(music|applause|laughter|silence|cheering|crowd|cheering and applause|blank audio)[.!?]*$/i,
+  /^(thank you for watching|thanks for watching|subscribe|please subscribe)[.!?]*$/i,
+  /^(you|the|uh|um|oh|ah)[.!?]*$/i
+];
+
+function isCleanSpeechLine(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (clean.length < 3) return false;
+  if (!/[a-zA-Z]{2,}/.test(clean)) return false;
+  for (const re of HALLUCINATION_PATTERNS) {
+    if (re.test(clean)) return false;
+  }
+  return true;
+}
+
+/**
+ * Simple RMS check to avoid hallucinating dialogue on silent/non-speech audio.
+ */
+function hasMeaningfulAudioEnergy(float32Audio) {
+  if (!float32Audio || float32Audio.length < 1600) return false;
+  let sumSq = 0;
+  let count = 0;
+  for (let i = 0; i < float32Audio.length; i += 8) {
+    const s = float32Audio[i];
+    sumSq += s * s;
+    count++;
+  }
+  const rms = Math.sqrt(sumSq / Math.max(1, count));
+  return rms > 0.008;
+}
 
 /**
  * Decodes a Blob (WAV or video clip slice) into a 16 kHz mono Float32Array for Whisper.
@@ -65,7 +100,7 @@ export async function extractClipAudioFromFile(file, startSec, endSec) {
 }
 
 /**
- * Checks if WebGPU is available on this Android Chrome device for accelerated inference.
+ * Checks if WebGPU is available on this Android Chrome device.
  */
 export async function detectWebGPU() {
   try {
@@ -78,15 +113,15 @@ export async function detectWebGPU() {
 }
 
 /**
- * Runs Whisper Tiny EN locally in the browser and returns timestamped caption cues.
+ * Runs Whisper Tiny EN locally in the browser and returns filtered, speech-safe caption cues.
  */
 export async function transcribeAudio16k(float32Audio, {
   modelId = DEFAULT_MODEL,
   clipDuration = 28,
   onProgress
 } = {}) {
-  if (!float32Audio || float32Audio.length < 1600) {
-    throw new Error('Audio clip is too short or silent to transcribe.');
+  if (!hasMeaningfulAudioEnergy(float32Audio)) {
+    return { text: '', cues: [], noSpeechReason: 'Audio level is too low/silent — no dialogue invented.' };
   }
 
   if (!cachedPipeline || loadedModelId !== modelId) {
@@ -95,13 +130,9 @@ export async function transcribeAudio16k(float32Audio, {
     env.allowLocalModels = false;
     env.useBrowserCache = true;
 
-    const hasGpu = await detectWebGPU();
-    // On Android Chrome, WASM q8 is often more stable across Adreno/Mali GPUs; use WebGPU only if fp32 shader ready
-    const device = hasGpu ? 'wasm' : 'wasm';
     onProgress?.(`Downloading ${modelId} (cached after 1st run)...`, 0.12);
-
     cachedPipeline = await pipeline('automatic-speech-recognition', modelId, {
-      device,
+      device: 'wasm',
       dtype: 'q8',
       progress_callback: (info) => {
         if (info.status === 'progress' && info.total) {
@@ -127,18 +158,21 @@ export async function transcribeAudio16k(float32Audio, {
   const cues = [];
   if (Array.isArray(result?.chunks) && result.chunks.length > 0) {
     for (const ch of result.chunks) {
-      const text = String(ch.text || '').trim();
-      if (!text) continue;
+      const text = String(ch.text || '').replace(/\s+/g, ' ').trim();
+      if (!isCleanSpeechLine(text)) continue;
       const start = Math.max(0, Number(ch.timestamp?.[0] ?? 0));
       const rawEnd = ch.timestamp?.[1];
-      const end = rawEnd != null ? Math.min(clipDuration, Number(rawEnd)) : Math.min(clipDuration, start + 2.5);
+      const end = rawEnd != null ? Math.min(clipDuration, Number(rawEnd)) : Math.min(clipDuration, start + 2.4);
+      // Avoid repeating identical hallucinated lines
+      if (cues.length > 0 && cues[cues.length - 1].text.toLowerCase() === text.toLowerCase()) continue;
       cues.push({
         start: Number(start.toFixed(2)),
         end: Number(Math.max(start + 0.5, end).toFixed(2)),
-        text
+        text,
+        kind: 'speech'
       });
     }
-  } else if (result?.text && result.text.trim()) {
+  } else if (result?.text && isCleanSpeechLine(result.text)) {
     const words = result.text.trim().split(/\s+/);
     const step = clipDuration / Math.max(1, Math.ceil(words.length / 4));
     for (let i = 0; i < words.length; i += 4) {
@@ -146,14 +180,16 @@ export async function transcribeAudio16k(float32Audio, {
       cues.push({
         start: Number(s.toFixed(2)),
         end: Number(Math.min(clipDuration, s + step).toFixed(2)),
-        text: words.slice(i, i + 4).join(' ')
+        text: words.slice(i, i + 4).join(' '),
+        kind: 'speech'
       });
     }
   }
 
-  onProgress?.('Captions ready', 1);
+  onProgress?.(cues.length ? 'Captions ready' : 'No clear speech detected', 1);
   return {
-    text: String(result?.text || '').trim(),
-    cues
+    text: cues.map((c) => c.text).join(' '),
+    cues,
+    noSpeechReason: cues.length ? null : 'No clear English speech detected — no dialogue invented.'
   };
 }

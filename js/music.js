@@ -1,5 +1,5 @@
-// Built-in royalty-free procedural background music synthesizer (CC0-safe).
-// Generates real 16-bit PCM WAV loops in the browser using OfflineAudioContext — zero downloads, zero copyright claims.
+// Built-in royalty-free procedural background music & sound effects synthesizer (CC0-safe).
+// Generates real 16-bit PCM WAV loops & synced SFX tracks using OfflineAudioContext — zero downloads, zero copyright claims.
 
 function encodeWav(audioBuffer) {
   const numChannels = audioBuffer.numberOfChannels;
@@ -114,17 +114,111 @@ function scheduleBass(ctx, dest, freq, t, dur, gainAmt = 0.2) {
   osc.stop(t + dur + 0.02);
 }
 
+function createNoiseBuffer(ctx, durSec = 1.0) {
+  const len = Math.max(1, Math.floor(ctx.sampleRate * durSec));
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  return buf;
+}
+
+function scheduleWhooshImpact(ctx, dest, noiseBuf, startAt = 0, intensity = 0.85) {
+  const t = Math.max(0, startAt);
+
+  // Filtered noise whoosh sweep
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 2.0;
+  bp.frequency.setValueAtTime(280, t);
+  bp.frequency.exponentialRampToValueAtTime(2800, t + 0.19);
+  bp.frequency.exponentialRampToValueAtTime(420, t + 0.42);
+
+  const wGain = ctx.createGain();
+  wGain.gain.setValueAtTime(0.001, t);
+  wGain.gain.linearRampToValueAtTime(0.38 * intensity, t + 0.16);
+  wGain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+  src.connect(bp);
+  bp.connect(wGain);
+  wGain.connect(dest);
+  src.start(t);
+  src.stop(t + 0.48);
+
+  // Sub-bass impact hit synced with the hook landing at +0.18s
+  const hitT = t + 0.18;
+  const sub = ctx.createOscillator();
+  const sGain = ctx.createGain();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(160, hitT);
+  sub.frequency.exponentialRampToValueAtTime(38, hitT + 0.34);
+  sGain.gain.setValueAtTime(0.001, hitT);
+  sGain.gain.linearRampToValueAtTime(0.75 * intensity, hitT + 0.015);
+  sGain.gain.exponentialRampToValueAtTime(0.001, hitT + 0.46);
+  sub.connect(sGain);
+  sGain.connect(dest);
+  sub.start(hitT);
+  sub.stop(hitT + 0.50);
+
+  // Crisp metallic click transient
+  const snap = ctx.createBufferSource();
+  snap.buffer = noiseBuf;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 1800;
+  const nGain = ctx.createGain();
+  nGain.gain.setValueAtTime(0.28 * intensity, hitT);
+  nGain.gain.exponentialRampToValueAtTime(0.001, hitT + 0.09);
+  snap.connect(hp);
+  hp.connect(nGain);
+  nGain.connect(dest);
+  snap.start(hitT);
+  snap.stop(hitT + 0.11);
+}
+
+function scheduleHighlightHit(ctx, dest, noiseBuf, hitAt) {
+  const t = Math.max(0.2, hitAt - 0.16);
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.Q.value = 3.2;
+  filter.frequency.setValueAtTime(420, t);
+  filter.frequency.exponentialRampToValueAtTime(1900, t + 0.16);
+  const wg = ctx.createGain();
+  wg.gain.setValueAtTime(0.001, t);
+  wg.gain.linearRampToValueAtTime(0.24, t + 0.15);
+  wg.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+  src.connect(filter);
+  filter.connect(wg);
+  wg.connect(dest);
+  src.start(t);
+  src.stop(t + 0.30);
+
+  const kick = ctx.createOscillator();
+  const kg = ctx.createGain();
+  kick.type = 'triangle';
+  kick.frequency.setValueAtTime(118, hitAt);
+  kick.frequency.exponentialRampToValueAtTime(46, hitAt + 0.24);
+  kg.gain.setValueAtTime(0.50, hitAt);
+  kg.gain.exponentialRampToValueAtTime(0.001, hitAt + 0.28);
+  kick.connect(kg);
+  kg.connect(dest);
+  kick.start(hitAt);
+  kick.stop(hitAt + 0.30);
+}
+
 const trackCache = new Map();
 
 /**
- * Generates a 30-second WAV backing track matching the chosen mood.
+ * Generates a WAV backing track matching the chosen mood (Sports / Documentary / Viral).
  */
 export async function generateBuiltInMusic(mood = 'viral', durationSec = 30) {
-  const dur = Math.max(5, Math.min(35, Math.ceil(durationSec)));
+  const dur = Math.max(5, Math.min(45, Math.ceil(durationSec)));
   const key = `${mood}-${dur}`;
   if (trackCache.has(key)) return trackCache.get(key);
 
-  const sampleRate = 22050; // lightweight mono WAV (~1.3 MB for 30s) — fast on Android
+  const sampleRate = 22050;
   const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const ctx = new OfflineCtx(1, sampleRate * dur, sampleRate);
 
@@ -135,15 +229,12 @@ export async function generateBuiltInMusic(mood = 'viral', durationSec = 30) {
   master.gain.linearRampToValueAtTime(0.001, dur);
   master.connect(ctx.destination);
 
-  // Noise buffer for hats
-  const noiseBuf = ctx.createBuffer(1, Math.floor(sampleRate * 0.1), sampleRate);
-  const nd = noiseBuf.getChannelData(0);
-  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const noiseBuf = createNoiseBuffer(ctx, 0.12);
 
   if (mood === 'sports') {
     const bpm = 126;
     const beat = 60 / bpm;
-    const roots = [55, 55, 65.41, 49]; // A1, A1, C2, G1
+    const roots = [55, 55, 65.41, 49];
     for (let t = 0, step = 0; t < dur; t += beat / 2, step++) {
       if (step % 2 === 0) {
         scheduleKick(ctx, master, t, step % 4 === 0 ? 0.56 : 0.42);
@@ -158,10 +249,10 @@ export async function generateBuiltInMusic(mood = 'viral', durationSec = 30) {
     }
   } else if (mood === 'documentary') {
     const chords = [
-      [146.83, 174.61, 220.0], // Dm
-      [130.81, 164.81, 196.0], // C
-      [116.54, 146.83, 174.61], // Bb
-      [110.0, 164.81, 220.0] // Asus/Am
+      [146.83, 174.61, 220.0],
+      [130.81, 164.81, 196.0],
+      [116.54, 146.83, 174.61],
+      [110.0, 164.81, 220.0]
     ];
     const bar = 4.2;
     for (let t = 0, i = 0; t < dur; t += bar, i++) {
@@ -172,10 +263,9 @@ export async function generateBuiltInMusic(mood = 'viral', durationSec = 30) {
       scheduleKick(ctx, master, t, 0.18);
     }
   } else {
-    // Viral punchy modern bounce
     const bpm = 114;
     const beat = 60 / bpm;
-    const roots = [65.41, 73.42, 82.41, 55]; // C2, D2, E2, A1
+    const roots = [65.41, 73.42, 82.41, 55];
     for (let t = 0, step = 0; t < dur; t += beat / 2, step++) {
       if (step % 8 === 0 || step % 8 === 3 || step % 8 === 6) {
         scheduleKick(ctx, master, t, 0.48);
@@ -198,4 +288,50 @@ export async function generateBuiltInMusic(mood = 'viral', durationSec = 30) {
   const blob = encodeWav(rendered);
   trackCache.set(key, blob);
   return blob;
+}
+
+/**
+ * Generates a timeline-aligned WAV SFX track containing hook whoosh/impact
+ * and optional highlight hit accents at exact relative timestamps inside the exported Short.
+ */
+export async function generateSfxTrack({
+  durationSec = 28,
+  hookSfx = true,
+  highlightTimes = []
+} = {}) {
+  const dur = Math.max(2, Math.min(60, Number(durationSec) || 28));
+  if (!hookSfx && (!highlightTimes || !highlightTimes.length)) return null;
+
+  const sampleRate = 22050;
+  const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new OfflineCtx(1, Math.ceil(sampleRate * dur), sampleRate);
+  const master = ctx.createGain();
+  master.gain.value = 0.92;
+  master.connect(ctx.destination);
+
+  const noiseBuf = createNoiseBuffer(ctx, 0.65);
+
+  if (hookSfx) {
+    scheduleWhooshImpact(ctx, master, noiseBuf, 0.0, 0.88);
+  }
+
+  if (Array.isArray(highlightTimes)) {
+    const cleanHits = highlightTimes
+      .map((t) => Number(t))
+      .filter((t) => Number.isFinite(t) && t >= 4.0 && t <= dur - 1.2)
+      .slice(0, 2);
+    for (const hitT of cleanHits) {
+      scheduleHighlightHit(ctx, master, noiseBuf, hitT);
+    }
+  }
+
+  const rendered = await ctx.startRendering();
+  return encodeWav(rendered);
+}
+
+/**
+ * Generates a short 0.9s preview blob for the Hook Whoosh/Impact button.
+ */
+export async function generateHookSfxPreview() {
+  return generateSfxTrack({ durationSec: 1.2, hookSfx: true, highlightTimes: [] });
 }
