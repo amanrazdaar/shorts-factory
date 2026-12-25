@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111214">
+  <meta name="description" content="Android-first AI Shorts Factory. Turn MP4 videos into 1080p vertical YouTube Shorts locally in your mobile browser with FFmpeg.wasm and open-source Whisper captions.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Shorts Factory — Local AI Shorts Studio</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="6" y="2.5" width="12" height="19" rx="2.5" stroke="#F4F5F7" stroke-width="1.8"/>
+            <path d="M10.2 8.7L15.2 12L10.2 15.3V8.7Z" fill="#FF5A26"/>
+            <line x1="6" y1="17.2" x2="18" y2="17.2" stroke="#F4F5F7" stroke-width="1.3" stroke-dasharray="2.5 1.8"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Shorts Factory</h1>
+          <div class="brand-sub">LOCAL FFMPEG · WHISPER</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="diag-btn" class="chip-btn" type="button" aria-label="Device status and memory diagnostics">
+          <span class="dot" id="diag-dot"></span>
+          <span id="diag-label">Local</span>
+        </button>
+        <button id="guide-btn" class="icon-btn" type="button" aria-label="Open Android setup guide">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Step Navigation -->
+    <nav class="step-rail" aria-label="Creation steps">
+      <button class="step-tab active" data-step="1" type="button" id="tab-1">
+        <span class="step-num">01</span>
+        <span class="step-label">Import</span>
+      </button>
+      <button class="step-tab" data-step="2" type="button" id="tab-2" disabled>
+        <span class="step-num">02</span>
+        <span class="step-label">Analyze</span>
+      </button>
+      <button class="step-tab" data-step="3" type="button" id="tab-3" disabled>
+        <span class="step-num">03</span>
+        <span class="step-label">Style</span>
+      </button>
+      <button class="step-tab" data-step="4" type="button" id="tab-4" disabled>
+        <span class="step-num">04</span>
+        <span class="step-label">Export</span>
+      </button>
+    </nav>
+
+    <!-- Main Panels -->
+    <main class="main">
+      <!-- STEP 1: IMPORT -->
+      <section class="panel active" id="panel-1" aria-labelledby="tab-1">
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">Upload source MP4</h2>
+            <span class="section-meta">On-device only</span>
+          </div>
+
+          <input id="video-input" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" class="sr-only">
+          <label for="video-input" class="dropzone" id="dropzone">
+            <div class="dropzone-icon">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <p class="dropzone-title">Tap to pick an MP4 video</p>
+            <p class="dropzone-sub">Processed locally in Android Chrome. Zero cloud uploads, zero subscription.</p>
+          </label>
+
+          <div id="file-summary-card" style="display:none; margin-top: 14px;">
+            <div class="file-summary">
+              <video id="file-thumb" class="file-thumb" muted playsinline preload="metadata"></video>
+              <div>
+                <p class="file-name" id="file-name-text">—</p>
+                <div class="stat-row" id="file-stats-row"></div>
+              </div>
+            </div>
+            <div id="file-ram-notice" class="notice-bar" style="margin-top: 12px; display:none;"></div>
+            <div class="btn-row" style="margin-top: 12px;">
+              <label for="video-input" class="btn btn-secondary btn-sm" style="cursor:pointer;">Replace Video</label>
+              <button type="button" class="btn btn-ghost btn-sm" id="clear-video-btn">Clear</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">No clip handy?</h2>
+            <span class="section-meta">Instant test</span>
+          </div>
+          <p class="lead-copy">Generate a real 12-second animated MP4 inside your browser using FFmpeg to test highlight trimming, captions, music mixing, and 1080p export right away.</p>
+          <button type="button" id="demo-clip-btn" class="btn btn-secondary btn-block" style="margin-top: 12px;">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+            Generate Test MP4 (FFmpeg)
+          </button>
+          <div id="demo-progress-wrap" class="progress-wrap" style="display:none; margin-top: 10px;">
+            <div class="progress-track"><div class="progress-fill" id="demo-progress-fill"></div></div>
+            <div class="progress-meta"><span id="demo-status-text">Preparing...</span><span id="demo-pct-text">0%</span></div>
+          </div>
+        </div>
+
+        <div class="notice-bar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2fd08c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <span><strong>Android Memory Tip:</strong> Files under 100 MB (H.264 MP4) run fastest. Larger videos use zero-copy <code>WORKERFS</code> streaming plus optional 720p Safe Mode.</span>
+        </div>
+      </section>
+
+      <!-- STEP 2: ANALYZE & CAPTIONS -->
+      <section class="panel" id="panel-2" aria-labelledby="tab-2">
+        <!-- Shared Live Stage Container gets moved here when active -->
+        <div id="stage-slot-2"></div>
+
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">Highlight detector</h2>
+            <span class="section-meta" id="analyze-meta">Audio + Motion</span>
+          </div>
+
+          <div class="field">
+            <div class="field-label">Target Short length</div>
+            <div class="segmented cols-3" role="group" aria-label="Target short duration">
+              <button type="button" class="seg-btn dur-btn" data-dur="25">25 sec</button>
+              <button type="button" class="seg-btn dur-btn active" data-dur="28">28 sec</button>
+              <button type="button" class="seg-btn dur-btn" data-dur="30">30 sec</button>
+            </div>
+          </div>
+
+          <button type="button" id="analyze-btn" class="btn btn-secondary btn-block" style="margin-top: 12px;">
+            Find Exciting Moments
+          </button>
+
+          <div id="analyze-progress-wrap" class="progress-wrap" style="display:none; margin-top: 10px;">
+            <div class="progress-track"><div class="progress-fill" id="analyze-progress-fill"></div></div>
+            <div class="progress-meta"><span id="analyze-status-text">Scanning...</span><span id="analyze-pct-text">0%</span></div>
+          </div>
+
+          <div style="margin-top: 12px;">
+            <canvas id="energy-canvas" class="energy-canvas" aria-label="Video energy timeline"></canvas>
+          </div>
+
+          <div id="analyze-note" class="notice-bar" style="display:none; margin-top: 10px;"></div>
+          <div id="moments-list" class="moments-list"></div>
+
+          <div class="divider"></div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="start-slider">Start <span class="mono-val" id="start-val">0.0s</span></label>
+              <input type="range" id="start-slider" min="0" max="60" step="0.5" value="0">
+            </div>
+            <div class="field">
+              <label for="end-slider">End <span class="mono-val" id="end-val">28.0s</span></label>
+              <input type="range" id="end-slider" min="1" max="60" step="0.5" value="28">
+            </div>
+          </div>
+          <div class="stat-row">
+            <span class="stat-tag ok" id="clip-len-badge">Clip: 28.0s</span>
+            <span class="stat-tag" id="peak-badge">Peak: —</span>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">Auto English captions</h2>
+            <span class="section-meta">Whisper Tiny EN</span>
+          </div>
+          <p class="lead-copy" style="margin-bottom: 10px;">Runs the free open-source <code>Xenova/whisper-tiny.en</code> model (~40 MB, cached after 1st download) completely inside Chrome.</p>
+
+          <div class="btn-row">
+            <button type="button" id="transcribe-btn" class="btn btn-primary btn-sm">Generate Captions</button>
+            <button type="button" id="add-cue-btn" class="btn btn-secondary btn-sm">+ Add Line</button>
+          </div>
+
+          <div id="whisper-progress-wrap" class="progress-wrap" style="display:none; margin-top: 10px;">
+            <div class="progress-track"><div class="progress-fill" id="whisper-progress-fill"></div></div>
+            <div class="progress-meta"><span id="whisper-status-text">Initializing...</span><span id="whisper-pct-text">0%</span></div>
+          </div>
+
+          <div id="whisper-error" class="notice-bar error" style="display:none; margin-top: 10px;"></div>
+
+          <div id="cue-list" class="cue-list" style="margin-top: 12px;"></div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top: 10px;">
+            <span class="section-meta" id="cue-count-text">0 caption lines</span>
+            <button type="button" id="download-srt-btn" class="btn btn-ghost btn-sm" style="display:none;">Download .SRT</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 3: STYLE, HOOK & AUDIO -->
+      <section class="panel" id="panel-3" aria-labelledby="tab-3">
+        <div id="stage-slot-3"></div>
+
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">Editing style</h2>
+            <span class="section-meta">Color · Type · Pace</span>
+          </div>
+          <div class="style-grid" id="style-grid"></div>
+        </div>
+
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">Framing &amp; opening hook</h2>
+            <span class="section-meta">9:16 Vertical</span>
+          </div>
+
+          <div class="field">
+            <div class="field-label">Vertical crop mode</div>
+            <div class="segmented" role="group" aria-label="Vertical framing mode">
+              <button type="button" class="seg-btn frame-btn active" data-frame="crop">Center Crop</button>
+              <button type="button" class="seg-btn frame-btn" data-frame="blur">Blur Fill (Fit)</button>
+            </div>
+          </div>
+
+          <div class="field" style="margin-top: 12px;">
+            <label for="hook-input">Opening hook (first 3.2s)</label>
+            <div style="display:flex; gap:8px;">
+              <input id="hook-input" type="text" class="text-input" maxlength="54" placeholder="WAIT FOR THIS MOMENT">
+              <button type="button" id="auto-hook-btn" class="btn btn-secondary btn-sm" style="white-space:nowrap;">Auto</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <div class="toggle-info">
+              <strong>Show opening hook banner</strong>
+              <span>High-contrast card for retention</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="toggle-hook" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-info">
+              <strong>Burn English captions</strong>
+              <span>Safe margins above Shorts buttons</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="toggle-captions" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">Original audio &amp; music</h2>
+            <span class="section-meta">Royalty-free</span>
+          </div>
+
+          <div class="field">
+            <div class="field-label">Background music source</div>
+            <div class="segmented cols-3" role="group" aria-label="Background music source">
+              <button type="button" class="seg-btn music-btn" data-music="none">None</button>
+              <button type="button" class="seg-btn music-btn active" data-music="builtin">Built-in CC0</button>
+              <button type="button" class="seg-btn music-btn" data-music="custom">Upload</button>
+            </div>
+          </div>
+
+          <div id="builtin-music-controls" style="margin-top: 10px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <span class="section-meta" id="builtin-music-label">Auto-matched to style mood</span>
+              <button type="button" id="preview-music-btn" class="btn btn-ghost btn-sm">Preview Beat</button>
+            </div>
+          </div>
+
+          <div id="custom-music-controls" style="display:none; margin-top: 10px;">
+            <input id="music-input" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/ogg,audio/*" class="sr-only">
+            <label for="music-input" class="btn btn-secondary btn-sm btn-block" style="cursor:pointer;">
+              Choose Licensed MP3 / WAV / M4A
+            </label>
+            <div class="section-meta" id="custom-music-name" style="margin-top: 6px;">No custom audio selected</div>
+          </div>
+
+          <div id="music-mix-controls" style="margin-top: 12px;">
+            <div class="field">
+              <label for="music-vol">Music level (original audio stays 100%) <span class="mono-val" id="music-vol-val">22%</span></label>
+              <input type="range" id="music-vol" min="5" max="60" step="1" value="22">
+            </div>
+            <div class="toggle-row" style="margin-top: 4px;">
+              <div class="toggle-info">
+                <strong>Auto-duck music under speech</strong>
+                <span>Uses FFmpeg <code>sidechaincompress</code></span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="toggle-duck" checked>
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 4: EXPORT & METADATA -->
+      <section class="panel" id="panel-4" aria-labelledby="tab-4">
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">Export 1080p MP4</h2>
+            <span class="section-meta" id="export-engine-badge">FFmpeg.wasm ST</span>
+          </div>
+
+          <div class="field">
+            <div class="field-label">Output resolution</div>
+            <div class="segmented" role="group" aria-label="Export resolution">
+              <button type="button" class="seg-btn res-btn active" data-res="1080">1080p Full HD</button>
+              <button type="button" class="seg-btn res-btn" data-res="720">720p Safe Mode</button>
+            </div>
+          </div>
+
+          <div class="toggle-row" style="margin-top: 10px;">
+            <div class="toggle-info">
+              <strong>Multi-thread turbo mode</strong>
+              <span id="mt-support-text">Requires COOP/COEP headers</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="toggle-mt">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div id="export-summary-tags" class="stat-row" style="margin: 10px 0 12px;"></div>
+
+          <div style="display:flex; gap:8px;">
+            <button type="button" id="render-btn" class="btn btn-primary" style="flex:1;">
+              Render Vertical MP4
+            </button>
+            <button type="button" id="cancel-render-btn" class="btn btn-danger" style="display:none;">
+              Cancel
+            </button>
+          </div>
+
+          <div id="render-progress-wrap" class="progress-wrap" style="display:none; margin-top: 12px;">
+            <div class="progress-track"><div class="progress-fill" id="render-progress-fill"></div></div>
+            <div class="progress-meta">
+              <span id="render-status-text">Initializing FFmpeg...</span>
+              <span id="render-pct-text">0%</span>
+            </div>
+            <div class="section-meta" id="render-eta-text">Keep screen open during render (Wake Lock requested)</div>
+          </div>
+
+          <div id="render-error" class="notice-bar error" style="display:none; margin-top: 12px;"></div>
+
+          <details style="margin-top: 12px;" id="log-details">
+            <summary>
+              <span>FFmpeg console logs</span>
+              <span class="section-meta" id="log-count">0 lines</span>
+            </summary>
+            <div class="log-box" id="ffmpeg-logs" style="margin-top: 8px;">Ready. Press "Render Vertical MP4" to start local encoding.</div>
+          </details>
+        </div>
+
+        <!-- Output Card -->
+        <div class="surface-card" id="output-card" style="display:none;">
+          <div class="section-head">
+            <h2 class="section-title">Your Short is ready</h2>
+            <span class="section-meta" id="output-meta-badge">—</span>
+          </div>
+
+          <video id="output-video" class="output-preview" controls playsinline></video>
+
+          <div class="btn-row" style="margin-top: 14px;">
+            <a id="download-mp4-btn" class="btn btn-primary" download="short-1080p.mp4">Save MP4</a>
+            <button type="button" id="share-mp4-btn" class="btn btn-secondary">Share</button>
+          </div>
+          <button type="button" id="copy-cmd-btn" class="btn btn-ghost btn-sm btn-block" style="margin-top: 8px;">Copy FFmpeg Command</button>
+        </div>
+
+        <!-- YouTube Metadata Card -->
+        <div class="surface-card">
+          <div class="section-head">
+            <h2 class="section-title">YouTube Shorts metadata</h2>
+            <button type="button" id="regen-meta-btn" class="btn btn-ghost btn-sm">Regenerate</button>
+          </div>
+
+          <div class="meta-card">
+            <div class="meta-head">
+              <span>Title ideas (tap to copy)</span>
+            </div>
+            <div id="meta-titles"></div>
+          </div>
+
+          <div class="meta-card" style="margin-top: 10px;">
+            <div class="meta-head">
+              <span>Description</span>
+              <button type="button" id="copy-desc-btn" class="btn btn-ghost btn-sm" style="min-height:30px; padding:0 9px;">Copy</button>
+            </div>
+            <textarea id="meta-description" class="textarea-input" aria-label="YouTube description"></textarea>
+          </div>
+
+          <div class="meta-card" style="margin-top: 10px;">
+            <div class="meta-head">
+              <span>Hashtags</span>
+              <button type="button" id="copy-tags-btn" class="btn btn-ghost btn-sm" style="min-height:30px; padding:0 9px;">Copy</button>
+            </div>
+            <div id="meta-hashtags" class="stat-row" style="margin-top: 4px;"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Hidden reusable live 9:16 preview stage moved between Step 2 and Step 3 -->
+    <div id="stage-parking" style="display:none;">
+      <div class="surface-card stage-wrap" id="live-stage-card">
+        <div class="stage-frame" id="stage-frame">
+          <video id="stage-bg-video" class="stage-bg-video" muted playsinline aria-hidden="true"></video>
+          <video id="stage-video" class="stage-video" playsinline></video>
+          <div id="stage-vignette" class="stage-vignette"></div>
+          <div id="stage-timecode" class="stage-timecode">00:00 / 00:28</div>
+          <div id="stage-hook" class="stage-hook"><span class="stage-hook-inner" id="stage-hook-text"></span></div>
+          <div id="stage-captions" class="stage-captions"></div>
+          <div class="stage-safe-hint" aria-hidden="true">
+            <span class="stage-safe-dot"></span>
+            <span class="stage-safe-dot"></span>
+            <span class="stage-safe-dot"></span>
+          </div>
+          <button type="button" id="stage-play-overlay" class="stage-play-overlay" aria-label="Play or pause preview">
+            <span class="stage-play-circle">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </span>
+          </button>
+        </div>
+
+        <div class="stage-controls">
+          <button type="button" id="stage-play-btn" class="icon-btn" aria-label="Toggle playback">
+            <svg id="play-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          </button>
+          <input type="range" id="stage-scrubber" class="scrubber" min="0" max="28" step="0.1" value="0" aria-label="Clip preview timeline">
+          <span class="section-meta" id="stage-pos-label">0.0s</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sticky Bottom Navigation Bar -->
+    <footer class="bottom-bar">
+      <button type="button" id="back-btn" class="btn btn-secondary btn-back" aria-label="Previous step" disabled>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <button type="button" id="next-btn" class="btn btn-primary btn-next" disabled>
+        Select an MP4 to continue
+      </button>
+    </footer>
+  </div>
+
+  <!-- Diagnostics Modal Sheet -->
+  <div class="sheet-backdrop" id="diag-sheet" role="dialog" aria-modal="true" aria-labelledby="diag-sheet-title">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <h2 id="diag-sheet-title">Android Device Diagnostics</h2>
+      <div class="diag-grid" id="diag-grid"></div>
+      <div id="diag-advice" class="notice-bar"></div>
+      <button type="button" class="btn btn-secondary btn-block" style="margin-top: 14px;" data-close-sheet="diag-sheet">Close</button>
+    </div>
+  </div>
+
+  <!-- Mobile Setup Guide Sheet -->
+  <div class="sheet-backdrop" id="guide-sheet" role="dialog" aria-modal="true" aria-labelledby="guide-sheet-title">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <h2 id="guide-sheet-title">Android-Only Usage Guide</h2>
+      <p class="lead-copy">No laptop or paid cloud rendering required.</p>
+      <ol class="guide-list">
+        <li><strong>Install as an app:</strong> In Android Chrome, tap the <strong>⋮ menu → Add to Home screen → Install app</strong> for full-screen mode and offline app-shell caching.</li>
+        <li><strong>Prepare clips:</strong> Use H.264 MP4 clips under <strong>100 MB</strong> for fast renders. If you only have 3–4 GB RAM, switch Step 4 to <strong>720p Safe Mode</strong>.</li>
+        <li><strong>First caption run:</strong> Whisper Tiny EN (~40 MB) downloads once over Wi-Fi and is cached inside Chrome for future offline use.</li>
+        <li><strong>Prevent screen sleep:</strong> Keep Chrome open in the foreground during export — Wake Lock keeps the display awake automatically.</li>
+        <li><strong>Upload to YouTube:</strong> Tap <strong>Save MP4</strong> or <strong>Share → YouTube</strong>, then paste your generated title, description, and hashtags.</li>
+      </ol>
+      <div class="notice-bar ok">
+        <span><strong>Free Hosting:</strong> Cloudflare Pages (with included <code>_headers</code>) enables native Multi-Thread turbo mode. GitHub Pages also works via the included <code>sw.js</code> service worker.</span>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" style="margin-top: 14px;" data-close-sheet="guide-sheet">Got It</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
